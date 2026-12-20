@@ -1,0 +1,42 @@
+#!/bin/sh
+# Installs clawd and its desktop toggle into ~/.local/bin and binds Super+B on XFCE.
+set -eu
+fetch=0
+yes=0
+for arg in "$@"; do
+    case "$arg" in
+        --fetch-art) fetch=1 ;;
+        --yes) yes=1 ;;
+        -h | --help)
+            echo 'usage: ./install [--fetch-art [--yes]]'
+            exit 0
+            ;;
+        *)
+            echo 'usage: ./install [--fetch-art [--yes]]' >&2
+            exit 2
+            ;;
+    esac
+done
+if [ "$yes" -eq 1 ] && [ "$fetch" -eq 0 ]; then
+    echo 'usage: ./install [--fetch-art [--yes]]' >&2
+    exit 2
+fi
+cd "$(dirname "$0")"
+mkdir -p "$HOME/.local/bin"
+# cp writes through existing symlinks; install(1) would replace them with plain files.
+cp clawd clawd-toggle "$HOME/.local/bin/"
+chmod 755 "$HOME/.local/bin/clawd" "$HOME/.local/bin/clawd-toggle"
+# xfconfd caches settings, so the binding goes through xfconf-query rather than the XML file.
+if command -v xfconf-query >/dev/null 2>&1; then
+    key='/commands/custom/<Super>b'
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$key" -s "$HOME/.local/bin/clawd-toggle" 2>/dev/null \
+        || xfconf-query -c xfce4-keyboard-shortcuts -p "$key" -n -t string -s "$HOME/.local/bin/clawd-toggle"
+fi
+if [ "$fetch" -eq 1 ]; then
+    if [ "$yes" -eq 1 ]; then
+        "$HOME/.local/bin/clawd" fetch-art --yes
+    else
+        "$HOME/.local/bin/clawd" fetch-art
+    fi
+fi
+echo 'Installed. Super+B opens the window; an open one keeps the old version until it is reopened.'

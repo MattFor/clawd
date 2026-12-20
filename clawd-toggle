@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -u
+title=Clawd
+# clawd finds agent-top on PATH, and xfsettingsd's PATH lacks ~/.local/bin.
+export PATH="$HOME/.local/bin:$PATH"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/clawd"
+mkdir -p "$state"
+find_window() {
+    wmctrl -l 2>/dev/null | awk -v t="$title" '{ id=$1; $1=$2=$3=""; sub(/^ +/, ""); if ($0==t) { print id; exit } }'
+}
+monitor_at() {
+    xrandr --listactivemonitors 2>/dev/null | awk -v x="$1" -v y="$2" 'NR>1 { split($3,g,/[\/x+]/); if(x>=g[5]&&x<g[5]+g[1]&&y>=g[6]&&y<g[6]+g[3]){print g[5],g[6],g[1],g[3];exit} }'
+}
+id=$(find_window)
+if [ -n "$id" ]; then
+    # Close, not minimise, so clawd stops; the watcher has saved the geometry already.
+    wmctrl -ic "$id"
+    exit 0
+fi
+geometry=40x13
+corner=1
+# Saved by the watcher below: cells, then the frame's position and outer size.
+if read -r cols rows fx fy fw fh 2>/dev/null <"$state/geometry" && [ -n "$(monitor_at "$((fx + fw / 2))" "$((fy + fh / 2))")" ]; then
+    geometry="${cols}x${rows}+$fx+$fy"
+    corner=
+elif [ -n "${cols:-}" ]; then
+    geometry="${cols}x${rows}"
+fi
+setsid -f xfce4-terminal --disable-server --title="$title" --hide-menubar --hide-toolbar --hide-scrollbar --geometry="$geometry" -x "$HOME/.local/bin/clawd"
+for _ in $(seq 40); do
+    id=$(find_window)
+    [ -n "$id" ] && break
+    sleep 0.05
+done
+[ -n "${id:-}" ] || exit 0
+wmctrl -i -r "$id" -b add,above,sticky
+# The shortcut is the only way in, so keep the window off the taskbar and pager.
+wmctrl -i -r "$id" -b add,skip_taskbar,skip_pager
+read -r left right top bottom < <(xprop -id "$id" _NET_FRAME_EXTENTS 2>/dev/null | awk -F' = ' 'NF==2{gsub(/,/,"",$2);print $2}')
+read -r incw inch basew baseh < <(xprop -id "$id" WM_NORMAL_HINTS 2>/dev/null | awk '/resize increment/{i=$5" "$7} /base size/{b=$5" "$7} END{print i, b}')
+save() {
+    printf '%s\n' "$(((WIDTH - basew) / incw)) $(((HEIGHT - baseh) / inch)) $1 $2 $((WIDTH + left + right)) $((HEIGHT + top + bottom))" >"$state/geometry"
+}
+eval "$(xdotool getwindowgeometry --shell "$((id))")"
+if [ -n "$corner" ]; then
+    eval "$(xdotool getmouselocation --shell 2>/dev/null)"
+    read -r mx my mw mh < <(monitor_at "${X:-0}" "${Y:-0}")
+    [ -n "${mw:-}" ] || read -r mx my mw mh <<<"0 0 $(xdotool getdisplaygeometry)"
+    # Keep the pet inside the work area when the panel overlaps its monitor.
+    work=$(xprop -root _NET_WORKAREA 2>/dev/null | sed -n 's/.*= *\([0-9, ]*\).*/\1/p' | awk -F, '{gsub(/ /,""); if(NF>=4)print $1,$2,$3,$4}')
+    read -r wx wy ww wh <<<"$work"
+    if [ -n "${ww:-}" ] && [ "$wx" -lt "$((mx + mw))" ] && [ "$((wx + ww))" -gt "$mx" ]; then
+        top_edge=$((wy > my ? wy : my))
+        bottom_edge=$((wy + wh < my + mh ? wy + wh : my + mh))
+        if [ "$bottom_edge" -gt "$top_edge" ]; then
+            my=$top_edge
+            mh=$((bottom_edge - top_edge))
+        fi
+    fi
+    fx=$((mx + 12))
+    fy=$((my + mh - HEIGHT - top - bottom - 12))
+fi
+# xfwm4 pulls a new window fully on screen; windowmove puts the frame back, even over an edge.
+xdotool windowmove "$((id))" "$fx" "$fy"
+save "$fx" "$fy"
+# Saves on every move or resize, so the geometry survives q, a WM close or a kill.
+watch_window() {
+    local geo
+    while read -r event _; do
+        case $event in
+            ConfigureNotify)
+                geo=$(xdotool getwindowgeometry --shell "$((id))" 2>/dev/null) && eval "$geo" && save "$((X - left))" "$((Y - top))"
+                ;;
+            DestroyNotify) break ;;
+        esac
+    done < <(xev -id "$id" -event structure)
+    # xev keeps running after its window is gone.
+    kill "$!"
+}
+watch_window </dev/null >/dev/null 2>&1 &

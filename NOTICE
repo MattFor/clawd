@@ -1,0 +1,8 @@
+clawd's code and its own scenes are under the MIT licence in LICENSE.
+
+Clawd is Anthropic's mascot. This repository contains none of Anthropic's art.
+
+The optional `clawd fetch-art` command downloads Anthropic's Clawd Quest sprites from claude.dev
+and two Clawd GIFs from claude.ai. It also reads Claude Code's start-up mascot from a local
+installation. It stores them on the user's machine for personal use under Anthropic's terms. That
+art belongs to Anthropic, and no rights to it are granted here.

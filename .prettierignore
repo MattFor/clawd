@@ -1,0 +1,2 @@
+# mdfmt lays out the Markdown (padded tables), which Prettier would undo
+*.md
