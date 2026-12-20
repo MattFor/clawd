@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.0] - 06:36 CET 20-12-2026
 
 First public release.
 
@@ -11,3 +11,5 @@ First public release.
 - Shared-compute mesh animations for messages, remote jobs, file transfers, status checks and host changes.
 - `clawd-toggle`: always-on-top XFCE window toggled with Super+B that restores its last position and size.
 - Optional `clawd fetch-art` (and `./install --fetch-art`) to download Anthropic's official frames and read a local Claude Code start-up mascot into `$XDG_DATA_HOME/clawd/official` for personal use.
+
+[1.0.0]: https://github.com/MattFor/clawd/releases/tag/v1.0.0
