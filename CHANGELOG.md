@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A quick second press of Super+B no longer opens a second window.
+
 ## [1.0.0] - 06:36 CET 20-12-2026
 
 First public release.
