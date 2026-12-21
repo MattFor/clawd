@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -408,6 +409,31 @@ class ParserTests(unittest.TestCase):
 				rc_fail = self.m.fetch_art(yes=True)
 			self.assertEqual(rc_fail, 1)
 			self.assertIn('404', err.getvalue())
+
+
+class MeshTests(unittest.TestCase):
+	def test_a_slow_daemon_call_leaves_no_child(self):
+		with tempfile.TemporaryDirectory() as tmp, load_clawd(tmp) as clawd:
+			pid = Path(tmp) / 'pid'
+			env = {'CLAWD_MESH_SOURCE': f"sleep 60 & echo $! > '{pid}'; wait"}
+			with mock.patch.dict(os.environ, env), mock.patch.object(clawd, 'MESH_WAIT', 0.5):
+				self.assertIsNone(clawd.mesh_poll(False))
+			stat = Path(f'/proc/{int(pid.read_text())}/stat')
+			for _ in range(50):
+				try:
+					if stat.read_text().rsplit(')', 1)[1].split()[0] == 'Z':
+						return
+				except OSError:
+					return
+				time.sleep(0.05)
+			self.fail('the timed-out command left its child running')
+
+	def test_reads_the_answer(self):
+		with tempfile.TemporaryDirectory() as tmp, load_clawd(tmp) as clawd:
+			with mock.patch.dict(os.environ, {'CLAWD_MESH_SOURCE': 'echo \'{"status": {"name": "a"}}\''}):
+				self.assertEqual(clawd.mesh_poll(True), {'status': {'name': 'a'}})
+			with mock.patch.dict(os.environ, {'CLAWD_MESH_SOURCE': 'echo no'}):
+				self.assertIsNone(clawd.mesh_poll(True))
 
 
 if __name__ == '__main__':

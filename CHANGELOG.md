@@ -5,6 +5,7 @@
 ### Fixed
 
 - A quick second press of Super+B no longer opens a second window.
+- A shared-compute call that takes too long is ended with its child processes. On Android they stayed behind, stopped, until the phone restarted.
 
 ## [1.0.0] - 06:36 CET 20-12-2026
 

@@ -1898,6 +1898,7 @@ class Feed:
 # --- the shared-compute mesh: messages, jobs and links of this machine --------------------------------
 MESH_EVERY = 5  # s between daemon polls; jobs and traffic are read when status changes, or every MESH_SLOW
 MESH_SLOW = 20
+MESH_WAIT = 10  # s for one answer of the daemon
 
 
 def mesh_poll(full):
@@ -1905,8 +1906,26 @@ def mesh_poll(full):
 	full), or None when it does not answer. CLAWD_MESH_SOURCE='CMD' prints all three as one object (tests)."""
 
 	def get(argv):
-		r = subprocess.run(argv, stdin=subprocess.DEVNULL, check=False, capture_output=True, text=True, timeout=10)
-		return json.loads(r.stdout)
+		with subprocess.Popen(
+			argv,
+			stdin=subprocess.DEVNULL,
+			stdout=subprocess.PIPE,
+			stderr=subprocess.DEVNULL,
+			text=True,
+			start_new_session=True,
+		) as p:
+			try:
+				return json.loads(p.communicate(timeout=MESH_WAIT)[0])
+			except subprocess.TimeoutExpired:
+				# TERM to the group: on Android the command is a proot, and a KILL there leaves its child stopped for good
+				with contextlib.suppress(OSError):
+					os.killpg(p.pid, signal.SIGTERM)
+				try:
+					p.communicate(timeout=2)
+				except subprocess.TimeoutExpired:
+					with contextlib.suppress(OSError):
+						os.killpg(p.pid, signal.SIGKILL)
+				raise
 
 	try:
 		if src := os.environ.get('CLAWD_MESH_SOURCE'):
