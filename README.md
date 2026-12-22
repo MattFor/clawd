@@ -10,12 +10,12 @@ Unofficial fan project. Not affiliated with or endorsed by Anthropic. Claude and
 
 <table>
 <tr>
-<td align="center"><img src="docs/images/work-code.gif" width="480" alt="Clawd typing at a desk computer in a terminal while an agent edits README.md"><br>Editing a file</td>
-<td align="center"><img src="docs/images/wait-hop.gif" width="480" alt="Clawd hopping beside an exclamation and question mark while Claude waits for pytest approval"><br>Waiting for approval</td>
+<td align="center"><img src="docs/images/work-code.gif" width="390" alt="Clawd typing at a desk computer in a terminal while an agent edits README.md"><br>Editing a file</td>
+<td align="center"><img src="docs/images/wait-hop.gif" width="390" alt="Clawd hopping beside an exclamation and question mark while Claude waits for pytest approval"><br>Waiting for approval</td>
 </tr>
 <tr>
-<td align="center"><img src="docs/images/celebrate.gif" width="480" alt="Clawd hopping under confetti after a working agent finishes its turn"><br>Agent finished</td>
-<td align="center"><img src="docs/images/mesh-tube.gif" width="480" alt="Clawd sending a capsule up a pneumatic tube during a shared-compute send call"><br>Sending over shared-compute</td>
+<td align="center"><img src="docs/images/celebrate.gif" width="390" alt="Clawd hopping under confetti after a working agent finishes its turn"><br>Agent finished</td>
+<td align="center"><img src="docs/images/mesh-tube.gif" width="390" alt="Clawd sending a capsule up a pneumatic tube during a shared-compute send call"><br>Sending over shared-compute</td>
 </tr>
 </table>
 
