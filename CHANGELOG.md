@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.2.0] - 20:20 CET 26-12-2026
 
 ### Added
 
@@ -46,5 +46,6 @@ First public release.
 - `clawd-toggle`: always-on-top XFCE window toggled with Super+B that restores its last position and size.
 - Optional `clawd fetch-art` (and `./install --fetch-art`) to download Anthropic's official frames and read a local Claude Code start-up mascot into `$XDG_DATA_HOME/clawd/official` for personal use.
 
+[1.2.0]: https://github.com/MattFor/clawd/releases/tag/v1.2.0
 [1.1.0]: https://github.com/MattFor/clawd/releases/tag/v1.1.0
 [1.0.0]: https://github.com/MattFor/clawd/releases/tag/v1.0.0
