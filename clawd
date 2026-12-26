@@ -429,8 +429,9 @@ def sprites():
 	for name, sp in raw.items():
 		if isinstance(sp, list) and len(sp) == 7:
 			out[name] = sp
-	if 'Hula' in out and 'HulaOn' not in out:
-		out['HulaOn'] = skirt_on(out['Hula'])
+	for name, way in (('Hula', (1, 7)), ('Santa', (-2, 9))):
+		if name in out and name + 'On' not in out:
+			out[name + 'On'] = put_on(out[name], *way)
 	return out
 
 
@@ -452,9 +453,9 @@ def cli_art():
 	return {'arms': arms, 'eyes': eyes, 'feet': feet, 'facing': facing}
 
 
-def skirt_on(sp, steps=7):
-	"""A sprite that pulls the hula skirt up from the ground over the rest pose: frame 0 is rest, the last is Hula's
-	frame 0, so the hula starts and ends at rest."""
+def put_on(sp, dy, steps):
+	"""A sprite that moves a costume (the hula skirt, the Santa hat) over the rest pose, from dy px a step below:
+	frame 0 is rest, the last is the costume sprite's frame 0, so its clip starts and ends at rest."""
 	w, h, cx, top, pal, base, _ = sp
 	tok = [FRAME_TOK.get(c.lower()) for c in pal]
 	ox, oy = round(12 - (w - cx)), 4 - top
@@ -464,13 +465,13 @@ def skirt_on(sp, steps=7):
 		x, y = i % w, i // w
 		ch = rest.get((ox + w - 1 - x, oy + y))  # the frame is drawn mirrored
 		under[i] = '.' if ch is None else '0123456789abcdefghijklmnopqrstuvwxyz'[tok.index(ch)]
-	skirt = [(i % w, i // w, c) for i, c in enumerate(base) if c != '.' and tok[int(c, 36)] is None]
+	worn = [(i % w, i // w, c) for i, c in enumerate(base) if c != '.' and tok[int(c, 36)] is None]
 	flat = []
 	for k in range(steps - 1, -1, -1):
 		cur = under[:]
-		for x, y, c in skirt:
-			if y + k < h:
-				cur[(y + k) * w + x] = c
+		for x, y, c in worn:
+			if 0 <= y + k * dy < h:
+				cur[(y + k * dy) * w + x] = c
 		flat.append(cur)
 	to36 = lambda i: (to36(i // 36) if i >= 36 else '') + '0123456789abcdefghijklmnopqrstuvwxyz'[i % 36]
 	deltas = [
@@ -2614,6 +2615,9 @@ def selftest():
 		'list_nodes': 'mesh_look',
 		'mcp__shared_compute__stash_put': 'mesh_move',
 		'Bash: on -l': 'shell',
+		'mcp__docs__upload_assets': 'carry',
+		'moodle_download': 'carry',
+		'SendUserFile': 'carry',
 	}
 	assert {t: classify(t) for t in mesh} == mesh, {t: classify(t) for t in mesh}
 	assert (
@@ -2691,7 +2695,7 @@ def selftest():
 	assert classify('StrReplace: layout.ts') == 'code' and classify('rg: foo') == 'search'
 	assert classify('read_bash: 1') == 'shell' and classify('write_agent: hi') == 'comms'
 	assert classify('run_dynamic_workflow: x') == 'spawn' and classify('github-mcp-server-search_code: q') == 'search'
-	assert classify('moodle-moodle_read: info') == 'read' and classify('moodle-moodle_download: u') == 'web'
+	assert classify('moodle-moodle_read: info') == 'read' and classify('moodle-moodle_download: u') == 'carry'
 	assert (
 		classify('define_subagent: x') == 'spawn'
 		and classify('swarm: add') == 'spawn'
@@ -3321,8 +3325,8 @@ def art_get(url):
 		return e.code, e.geturl() or url, e.headers.get('Content-Type', '') if e.headers else '', body
 
 
-def quest_script_url(page_url, html):
-	"""The game script URL linked from the public quest page."""
+def quest_script_urls(page_url, html):
+	"""The script URLs linked from the public quest page, in page order: one of them holds the sprites."""
 	path = urllib.parse.urlparse(page_url).path
 	join_base = page_url if path.endswith(('/', '.html', '.htm')) else page_url + '/'
 	found = []
@@ -3331,10 +3335,7 @@ def quest_script_url(page_url, html):
 			url = urllib.parse.urljoin(join_base, m.group(1))
 			if url not in found:
 				found.append(url)
-	for url in found:
-		if url.startswith(join_base) or '/game/' in urllib.parse.urlparse(url).path:
-			return url
-	return found[0] if found else None
+	return [u for u in found if u.startswith(join_base) or '/game/' in urllib.parse.urlparse(u).path] or found
 
 
 def parse_quest_js(src):
@@ -3389,7 +3390,8 @@ def parse_quest_js(src):
 		if not isinstance(deltas, list):
 			raise ValueError(f'{name} has no frame list')
 		cx = a0[0] + a0[2] / 2
-		out[name] = [sp['w'], sp['h'], cx, a0[1], sp['palette'], sp['base'], deltas]
+		top = a0[1] + max(0, a0[3] - 16)  # a box taller than the body holds a hat too
+		out[name] = [sp['w'], sp['h'], cx, top, sp['palette'], sp['base'], deltas]
 	if not out:
 		raise ValueError('the game script held no sprites')
 	return out
@@ -3957,15 +3959,14 @@ def _extract_cli_utf16(data):
 	pool_bytes = data[pose_end : pose_end + 600]
 	pool = pool_bytes[: len(pool_bytes) - (len(pool_bytes) % 2)].decode('utf-16le', 'ignore')
 	rows9 = set()
-	for rm in re.finditer(rb'\x20\x00(?:[\x20]\x00|[\x80-\x9f]\x25){8,9}', data):
+	for rm in re.finditer(rb'\x20\x00(?:[\x20]\x00|[\x80-\x9f]\x25){8,}', data):
 		s = rm.group(0).decode('utf-16le')
 		if not any(c in QUAD_SET and c != ' ' for c in s):
 			continue
-		if len(s) == 9:
-			rows9.add(s)
-		else:
-			rows9.add(s[:9])
-			rows9.add(s[1:10])
+		# Some builds store the rows end to end: cut where most of them have a space on both sides
+		cuts = [[s[k : k + 9] for k in range(o, len(s) - 8, 9)] for o in range(min(9, len(s) - 8))]
+		rows9.update((s[:9], s[1:10]) if len(s) > 9 else (s,))
+		rows9.update(max(cuts, key=lambda rows: sum(r[0] == r[-1] == ' ' and not r.isspace() for r in rows)))
 	return _parse_cli_tables(pose[0], pose[1], pose[2], pool, rows9)
 
 
@@ -4052,22 +4053,23 @@ def fetch_art(yes=False):
 		print(f'Cannot read the public quest page ({status}).', file=sys.stderr)
 		return 1
 	html = body.decode('utf-8', 'replace')
-	script = quest_script_url(final_url, html)
-	if not script:
-		print('The quest page links no game script.', file=sys.stderr)
-		return 1
-	try:
-		status, _url, _ctype, body = art_get(script)
-	except (urllib.error.URLError, OSError) as e:
-		print(f'Cannot read the quest script: {e}.', file=sys.stderr)
-		return 1
-	if status != 200 or not body:
-		print(f'Cannot read the quest script ({status}).', file=sys.stderr)
-		return 1
-	try:
-		sprites_out = parse_quest_js(body.decode('utf-8', 'replace'))
-	except ValueError as e:
-		print(f'Cannot read the quest sprites: {e}.', file=sys.stderr)
+	sprites_out, why = None, 'The quest page links no game script.'
+	for script in quest_script_urls(final_url, html):
+		try:
+			status, _url, _ctype, body = art_get(script)
+		except (urllib.error.URLError, OSError) as e:
+			why = f'Cannot read the quest script: {e}.'
+			continue
+		if status != 200 or not body:
+			why = f'Cannot read the quest script ({status}).'
+			continue
+		try:
+			sprites_out = parse_quest_js(body.decode('utf-8', 'replace'))
+			break
+		except ValueError as e:
+			why = f'Cannot read the quest sprites: {e}.'
+	if sprites_out is None:
+		print(why, file=sys.stderr)
 		return 1
 	for name, url in GIF_URLS:
 		try:
@@ -4085,6 +4087,10 @@ def fetch_art(yes=False):
 			sprites_out[name] = gif_sprite(body)
 		except ValueError as e:
 			print(f'Skip {name}: {e}.')
+	old = _read_json('sprites.json')
+	for name, _url in GIF_URLS:  # a GIF skipped this time keeps its earlier copy
+		if name not in sprites_out and isinstance(old, dict) and name in old:
+			sprites_out[name] = old[name]
 	cli = extract_cli(claude_files())
 	if cli is None:
 		print('Skip the start-up mascot: Claude Code is not installed, or its mascot was not found.')
@@ -4288,10 +4294,29 @@ def official(*a, **k):
 	OFFICIAL.append((a, k))
 
 
+def holidays():
+	"""From 21 December to 2 January, as in the game."""
+	d = time.localtime()
+	return (d.tm_mon, d.tm_mday) >= (12, 21) or (d.tm_mon, d.tm_mday) <= (1, 2)
+
+
 def _official(
-	name, cat, intro=(), loop=(), once=(), weight=2, calm=True, pools=(), cls=(), outro=None, skip=0.0, fit=None
+	name,
+	cat,
+	intro=(),
+	loop=(),
+	once=(),
+	weight=2,
+	calm=True,
+	pools=(),
+	cls=(),
+	outro=None,
+	skip=0.0,
+	fit=None,
+	when=None,
 ):
 	"""A clip of official frames: intro then a loop, or once. skip: seconds of intro to leave out on a quick return.
+	when: a function that says whether the clip may play today.
 	A once clip that ends off the rest pose gets a rest frame, so the next clip starts from rest."""
 	need = {s['sp'] for s in (*intro, *loop, *once)}
 	if need - sprites().keys():
@@ -4333,6 +4358,7 @@ def _official(
 		'segs': segs,
 		'loop_ends': {(s['sp'], s['b']) for s in loop if s['b'] != s['a']},
 		'fit': fit,
+		'when': when,
 		'cycle': round((li + ll) / TICK) if loop else None,
 		'edge': any(s['kw'].get('edge') or s['kw'].get('off') for s in segs),
 	}
@@ -4391,7 +4417,8 @@ CLIPS['walk'] = {
 	'fps': WALK_FPS,
 	'fn': lambda _t: P(say='walking over'),
 }  # the Director draws it (walk_pose)
-FRAME_SLACK = {'Laptop': 2, 'Confetti': 3}  # px that may go past the top: the laptop's toss, the highest confetti
+# px that may go past the top: the laptop's toss, the highest confetti, the jump into the sleigh (not played)
+FRAME_SLACK = {'Laptop': 2, 'Confetti': 3, 'Sleigh': 14}
 
 
 def frames_fit(c, cols, rows):
@@ -5745,7 +5772,7 @@ official('laptop_out', 'transition', once=[S('Laptop', 34, 42, fps=16, say='putt
 official(
 	'terminal',
 	'work',
-	cls=('work_code', 'work_shell', 'work_read', 'work_web'),
+	cls=('work_code', 'work_shell', 'work_read', 'work_web', 'work_carry'),
 	weight=3,
 	outro='terminal_out',
 	skip=13 / 12,
@@ -6129,7 +6156,7 @@ official(
 		S('Running', 4, raw=True, say='off for a run'),
 		S('Running', 5, 16, fps=19, secs=70 / RUN_SPEED, raw=True, move=70, off=True, say='off for a run'),
 		S('Running', 0, secs=1.5, raw=True, off=True, say='out for a run'),
-		S('Running', 0, secs=0.01, move=-140, off=True, say='out for a run'),
+		S('Running', 0, secs=0, move=-140, off=True),
 		S('Running', 5, 16, fps=19, secs=70 / RUN_SPEED, raw=True, move=70, off=True, say='back from a run'),
 		S('Running', 4, raw=True, say='back from a run'),
 		S('Running', 0, secs=0.25, say='back from a run'),
@@ -6221,6 +6248,97 @@ official(
 	once=[S('BreakDancing', 0, 26, say='a break-dance spin')],
 )
 official('greet_look', 'react', cls=('greet',), once=[LOOK])
+official('cocoa', 'vignette', weight=3, pools=('idle/vignette', 'work/brk'), once=[S('Cocoa', 3, 47)])
+official('shades', 'vignette', pools=('idle/vignette',), once=[S('Shades', 5, 50)])
+official('hot', 'vignette', pools=('idle/vignette',), once=[S('Hot', 6, 82)])
+official('shiver', 'vignette', pools=('idle/vignette',), once=[S('Shivering', 2, 37)])
+official('stretch_legs', 'vignette', pools=('idle/vignette', 'work/brk'), once=[S('Stretching', 0, 66)])
+official(
+	'frozen',
+	'vignette',
+	calm=False,
+	pools=('idle/vignette',),
+	once=[
+		S('Frozen', 2, 20, say='freezing over'),
+		S('Frozen', 21, 34, say='frozen solid'),
+		S('Frozen', 35, 45, say='breaking the ice'),
+	],
+)
+official(
+	'ice_skate',
+	'vignette',
+	calm=False,
+	pools=('idle/vignette',),
+	fit=lambda cols, u: cols / u <= 110,
+	once=[  # off one side, across the pane and back on skates, home; the game's cycle, without its jump frames
+		S('Running', 4, raw=True, say='off to the ice'),
+		S('Running', 5, 16, fps=19, secs=70 / RUN_SPEED, raw=True, move=70, off=True, say='off to the ice'),
+		S('Running', 0, secs=0.2, off=True, say='putting skates on'),
+		S('IceSkating', 6, 23, move=-84, off=True, say='ice skating'),
+		S('IceSkating', 27, 38, move=-56, off=True, say='ice skating'),
+		S('Running', 0, secs=0.1, off=True, say='ice skating'),
+		S('IceSkating', 6, 23, raw=True, move=84, off=True, say='ice skating'),
+		S('IceSkating', 27, 38, raw=True, move=56, off=True, say='ice skating'),
+		S('Running', 0, secs=0.2, off=True, say='taking the skates off'),
+		S('Running', 5, 16, fps=19, secs=70 / RUN_SPEED, move=-70, off=True, say='back from the ice'),
+		S('Running', 4, say='back from the ice'),
+		S('Running', 0, secs=0.25, say='back from the ice'),
+	],
+)
+official(
+	'santa',
+	'vignette',
+	weight=6,
+	when=holidays,
+	pools=('idle/vignette',),
+	once=[
+		S('SantaOn', 0, 8, say='putting a Santa hat on'),
+		S('Santa', 4, 39, say='dancing in a Santa hat'),
+		S('Santa', 8, 39, say='dancing in a Santa hat'),
+		S('SantaOn', 8, 0, say='taking the hat off'),
+	],
+)
+official(
+	'sleigh',
+	'vignette',
+	weight=6,
+	calm=False,
+	when=holidays,
+	pools=('idle/vignette',),
+	fit=lambda cols, u: cols / u <= 110,
+	once=[  # out one side, past in the sleigh, home; dy: its runners reach 2 px under the feet
+		S('Running', 4, raw=True, say='off to the sleigh'),
+		S('Running', 5, 16, fps=19, secs=70 / RUN_SPEED, raw=True, move=70, off=True, say='off to the sleigh'),
+		S('Running', 0, secs=0, move=-175, off=True),
+		S('Sleigh', 11, 26, secs=3.6, raw=True, move=180, off=True, dy=-2, say='riding the sleigh'),
+		S('Running', 5, 16, fps=19, secs=75 / RUN_SPEED, move=-75, off=True, say='back from the ride'),
+		S('Running', 4, say='back from the ride'),
+		S('Running', 0, secs=0.25, say='back from the ride'),
+	],
+)
+FLIP = [S('Walking', 4), S('Flipping', 0, 13), S('Walking', 4)]
+official('flip', 'idle', pools=('idle/short',), calm=False, once=[*FLIP, S('Walking', 25)])
+official(
+	'celebrate_flip',
+	'react',
+	cls=('celebrate',),
+	calm=False,
+	once=[*FLIP, S('JumpingHappy', 3, 20, fps=14, pose=dict(arms='up', eyes='happy'))],
+)
+official(
+	'celebrate_star',
+	'react',
+	cls=('celebrate',),
+	calm=False,
+	once=[
+		S('Walking', 4),
+		S('HoldUp', 0, 6, fps=14),
+		S('HoldUp', 7, 10, fps=14, parts=[('★', -3, -12, 'GOLD_HI')], pose=dict(arms='up', eyes='happy')),
+		S('HoldUp', 11, 20, fps=14, parts=[('★', -3, -11, 'GOLD_HI')], pose=dict(arms='up', eyes='happy')),
+		S('HoldUp', 21, 28, fps=14),
+		S('Walking', 25),
+	],
+)
 
 
 # --- wait escalation (spec 4.6) --------------------------------------------------------------------
@@ -7150,6 +7268,45 @@ def _(f, t):
 		f.body(face='right' if k < 0.3 else 'front', eyes='blink' if 0.6 < k < 0.7 else 'open')
 		f.say('moving files between machines')
 	f.dot(27, 16, led)
+
+
+# a file goes to or from a connector (after Claude Code's Clawd that carries files on its progress line)
+art('page', 'wwwwwwww..', 'w44444w76.', 'wwwwwww777', 'w44444444w', 'wwwwwwwwww', 'w444444www')
+
+
+def carry_lo(t):
+	return P(arms='up', legs='a' if int(t / 3) % 2 else 'b')
+
+
+@pix('work_carry', 'work', loop=(0.75, 4.75), out=0.6, weight=3, lo=carry_lo, skip=0.75)
+def _(f, t):
+	if t < 0.75 or t >= 4.75:  # up from the ground on the right, and down again
+		k = t / 0.75 if t < 0.75 else 1 - (t - 4.75) / 0.6
+		if k < 0.2:
+			return f.rest()
+		f.body(
+			face='right',
+			eyes='open-dr' if k < 0.6 else 'open-r',
+			arms=('side', 'low') if k < 0.6 else ('diag', 'diag'),
+			sq=2 if k < 0.45 else 1,
+		)
+		if k >= 0.25:
+			f.art('page', round(lerp(20, 7, (k - 0.3) / 0.7)), round(lerp(14, 0, (k - 0.3) / 0.7)))
+		return f.say('picking a file up' if t < 0.75 else 'handing the file over')
+	t -= 0.75
+	for x in range(-5, 29):  # the ground runs by under the feet
+		if (x + int(t * 12)) % 6 < 2:
+			f.dot(x, 19, '3')
+	step = int(t * 4) % 2
+	f.body(
+		face='right',
+		eyes=vh_blink(t, 'open-r', 4.0, 2.0),
+		arms=('up', 'up'),
+		legs='lift-l' if step else 'lift-r',
+		sq=int(t * 8) % 2,
+	)
+	f.art('page', 7, int(t * 8) % 2 - 1)
+	f.say('carrying a file')
 
 
 @pix('work_mesh_look', 'work', loop=(0.7, 6.7), out=0.6, cls=('work_mesh_look',), weight=3, lo=mesh_lo, skip=0.7)
@@ -10834,6 +10991,80 @@ def _(f, t):
 	return f.say('clearing up the fire')
 
 
+# --- cook: a pot over a fire, stirred, tasted (after Claude Code's cooking scene) -----------------------------------
+art(
+	'vh_pot',
+	'.yyyyyyyyyyy.',
+	'4333333333324',
+	'4344333333324',
+	'.34433333322.',
+	'.33333333322.',
+	'.33333333222.',
+	'..333333222..',
+	'.2.........2.',
+	'.2.........2.',
+	'.2.........2.',
+)
+
+
+def vh_stove(f, t, heat):
+	"""The pot on its stand (x 22..34), flames under it; heat 0..1."""
+	f.art('vh_pot', 22, 10)
+	for c in range(9 if heat > 0 else 0):
+		h = max(1, round((1 + (int(t * 6) * 5 + c * 7) % 3) * heat))
+		for j in range(h):
+			f.dot(24 + c, 19 - j, 'R' if j == h - 1 else 'y' if c % 2 else 'Y')
+
+
+@pix('cook', 'vignette', secs=9.0, pools=('idle/vignette',))
+def _(f, t):
+	beat, s, d = beats(
+		t,
+		('rest', 0.17),
+		('set', 0.7),
+		('light', 0.6),
+		('stir', 3.9),
+		('taste', 0.9),
+		('yum', 1.0),
+		('out', 0.5),
+		('pack', 0.8),
+		('end', 0.43),
+	)
+	k = s / d
+	if beat in ('rest', 'end'):
+		return f.rest()
+	if beat in ('set', 'pack'):
+		f.body(face='right', eyes='open-dr', arms=('side', 'low'), sq=(1, 2, 2, 1)[min(3, int(k * 4))])
+		mesh_rise(f, 'vh_pot', 22, k if beat == 'set' else 1 - k)
+		return f.say('setting up a pot' if beat == 'set' else 'packing up the pot')
+	if beat in ('light', 'out'):
+		f.body(face='right', eyes='open-dr', arms=('side', 'low'), sq=1)
+		vh_stove(f, t, k if beat == 'light' else 1 - k)
+		return f.say('lighting the stove' if beat == 'light' else 'putting the fire out')
+	if beat == 'stir':  # the spoon goes round; the pet leans with it
+		q = math.sin(s * math.tau / 1.3)
+		f.body(face='right', eyes=vh_blink(s, 'open-dr', 2.3, 0.6), arms=('side', 'diag'), sq=int(q > 0.5))
+		f.line(22 - q, 2, 28 + 3 * q, 11, 'f')
+		vh_stove(f, t, 1)
+		vg_steam(f, 25, 8, t, n=3, gap=3)
+		return f.say('stirring the pot')
+	f.body(
+		face='right',
+		eyes='shut' if beat == 'taste' and k > 0.4 else 'happy' if beat == 'yum' else 'open-dr',
+		arms=('side', 'side'),
+		sq=int(beat == 'yum' and int(s * 6) % 2),
+	)
+	vh_stove(f, t, 1)
+	vg_steam(f, 25, 8, t, n=2, gap=4)
+	if beat == 'taste':
+		x = round(lerp(28, 20, min(1.0, k / 0.4)))
+		f.line(x, 8, x + 5, 5, 'f')
+		f.rect(x - 1, 8, 2, 2, 'f')
+		return f.say('tasting it')
+	f.art('heart_s', 20, 2 - round(2 * k))
+	return f.say('it tastes good')
+
+
 # --- umbrella_rain: rain starts, an umbrella comes out and opens, the rain stops, it is shaken off ----------------
 VH_CANOPY = (
 	'.' * 9 + 'kk' + '.' * 9,
@@ -11974,12 +12205,8 @@ CLASS_RX = [
 			r'sendmessage|send_message|send_input|send_mail|post_message|write_agent|notify|send|reply', re.IGNORECASE
 		),
 	),
-	(
-		'web',
-		re.compile(
-			r'web\w*|\w*fetch\w*|search_web|read_url_content|browser\w*|\w*download\w*|\w*upload\w*', re.IGNORECASE
-		),
-	),
+	('carry', re.compile(r'\w*download\w*|\w*upload\w*|senduserfile', re.IGNORECASE)),
+	('web', re.compile(r'web\w*|\w*fetch\w*|search_web|read_url_content|browser\w*', re.IGNORECASE)),
 	(
 		'code',
 		re.compile(
@@ -12076,6 +12303,7 @@ WORK_CLIP = {
 	'comms': 'work_comms',
 	'spawn': 'work_spawn',
 	'busy': 'work_busy',
+	'carry': 'work_carry',
 	'mesh_send': 'work_mesh_send',
 	'mesh_run': 'work_mesh_run',
 	'mesh_move': 'work_mesh_move',
@@ -12190,6 +12418,13 @@ SAY = {  # the activity line: what the pet does in each clip; a pose's own 'say'
 	'meditate': 'meditating',
 	'dance': 'dancing',
 	'sparkler': 'waving a sparkler',
+	'cocoa': 'drinking hot cocoa',
+	'cook': 'cooking',
+	'flip': 'doing a flip',
+	'hot': 'feeling the heat',
+	'shades': 'trying on sunglasses',
+	'shiver': 'shivering',
+	'stretch_legs': 'stretching',
 	'wait_polite': 'waiting for you',
 	'wait_wave': 'waving at you',
 	'wait_tap': 'tapping a foot: still waiting',
@@ -12204,6 +12439,7 @@ SAY = {  # the activity line: what the pet does in each clip; a pose's own 'say'
 	'work_comms': 'sending a message',
 	'work_spawn': 'starting a subagent',
 	'work_busy': 'working',
+	'work_carry': 'carrying a file',
 	'work_mesh_send': 'messaging another machine',
 	'work_mesh_run': 'running a job on another machine',
 	'work_mesh_move': 'moving files between machines',
@@ -12525,6 +12761,7 @@ class Director:
 			TIERS[c['min_tier']] <= TIERS[tier] <= TIERS[c.get('max_tier', 'T3')]
 			and (self.desk or not c['desk'])
 			and frames_fit(c, *(size or (0, 0)))
+			and (not c.get('when') or c['when']())
 		)
 		scene = state if state in ('work', 'wait') else 'idle'
 		if now < self.lock:

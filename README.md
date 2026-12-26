@@ -39,7 +39,7 @@ cd clawd && ./install
 clawd fetch-art
 ```
 
-`./install` copies `clawd` and `clawd-toggle` into `~/.local/bin` and binds Super+B on XFCE. `clawd fetch-art` (or `./install --fetch-art`) is optional. It downloads Anthropic's official frames into `$XDG_DATA_HOME/clawd/official` for personal use.
+`./install` copies `clawd` and `clawd-toggle` into `~/.local/bin` and binds Super+B on XFCE. `clawd fetch-art` (or `./install --fetch-art`) is optional. It downloads Anthropic's official frames into `$XDG_DATA_HOME/clawd/official` for personal use. Run it again after an update to get new frames.
 
 ## Usage
 

@@ -230,17 +230,17 @@ class ParserTests(unittest.TestCase):
 		cls._cm.__exit__(None, None, None)
 		cls._tmp.cleanup()
 
-	def test_quest_script_url(self):
+	def test_quest_script_urls(self):
 		html = (
 			'<!doctype html><head>'
 			'<link rel="modulepreload" href="assets/quest-bundle.js">'
 			'</head><body><script type="module">import { start } from "./assets/quest-bundle.js";</script></body>'
 		)
 		self.assertEqual(
-			self.m.quest_script_url('https://example.test/game', html),
-			'https://example.test/game/assets/quest-bundle.js',
+			self.m.quest_script_urls('https://example.test/game', html),
+			['https://example.test/game/assets/quest-bundle.js'],
 		)
-		self.assertIsNone(self.m.quest_script_url('https://example.test/game/', '<html><body>no scripts</body></html>'))
+		self.assertEqual(self.m.quest_script_urls('https://example.test/game/', '<html><body>none</body></html>'), [])
 
 	def test_parse_quest_js_structural(self):
 		# Deliberately uses a different variable name (not Ja) to verify structural extraction
@@ -257,8 +257,17 @@ class ParserTests(unittest.TestCase):
 			parsed['DemoSquare'],
 			[4, 4, 2.0, 1, ['#aa4422', '#223344'], '0000011001100000', ['50,60']],
 		)
+		# A box taller than the 16-px body holds a hat: the body's top is below it
+		hat = js.replace('a0:[0,1,4,2]', 'a0:[0,3,24,28]')
+		self.assertEqual(self.m.parse_quest_js(hat)['DemoSquare'][3], 15)
 		with self.assertRaises(ValueError):
 			self.m.parse_quest_js('const x = 42;')
+
+	def test_holidays(self):
+		for day, want in (((12, 20), False), ((12, 21), True), ((1, 2), True), ((1, 3), False), ((7, 1), False)):
+			now = mock.Mock(tm_mon=day[0], tm_mday=day[1])
+			with mock.patch.object(self.m.time, 'localtime', return_value=now):
+				self.assertEqual(self.m.holidays(), want, day)
 
 	def test_gif_sprite_1x_and_scaled(self):
 		pal = [(0, 0, 0), (200, 90, 60), (40, 60, 80)]
@@ -339,6 +348,10 @@ class ParserTests(unittest.TestCase):
 		self.assertEqual(got_bin['arms']['up'], ['▗▟', '▄', ' ▜', '█▘'])
 		self.assertEqual(got_bin['arms']['one-up'], [r0[:2], '▄', r1[:2], '█▘'])
 		self.assertEqual(got_bin['facing'].get('edge'), [edge_row, edge_row, edge_feet])
+		# Rows stored end to end after a stray space, as Claude Code 2.1.355 has them
+		joined = pool_text.replace(f'{edge_row}yyy{edge_feet}', f'  ▐██████ {edge_row}{edge_feet}')
+		got_joined = self.m.extract_cli_bytes(joined.encode('utf-16le'))
+		self.assertEqual(got_joined['facing'].get('edge'), [edge_row, edge_row, edge_feet])
 
 		# Synthetic UTF-8 JS fixture with \uXXXX escapes
 		js_src = (
@@ -360,7 +373,7 @@ class ParserTests(unittest.TestCase):
 		pal = [(0, 0, 0), (200, 90, 60), (40, 60, 80)]
 		f0 = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 2, 1, 2, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
 		gif_bytes = make_gif(6, 5, pal, [f0], trans=0)
-		html = b'<link rel="modulepreload" href="game.js">'
+		html = b'<script src="season.js"></script><link rel="modulepreload" href="game.js">'
 		js = b'var tbl={DemoBox:{w:4,h:4,a0:[0,0,4,4],palette:["#aa4422"],base:"0000000000000000",deltas:[]}};'
 		r0, r1, r2, left_eyes, right_eyes, feet_l, feet_r = synthetic_cli_rows()
 		cli_fixture = f'{r0}\n{r1}\n{r2} \u2582{right_eyes} ▜█▘{feet_r}{feet_l}     ▄▗▟{r2}{left_eyes}'.encode(
@@ -372,6 +385,8 @@ class ParserTests(unittest.TestCase):
 				return 200, 'https://claude.dev/game/', 'text/html', html
 			if url == 'https://claude.dev/game/game.js':
 				return 200, url, 'text/javascript', js
+			if url == 'https://claude.dev/game/season.js':
+				return 200, url, 'text/javascript', b'{let p=1}'
 			if 'Lurking' in url:
 				return 200, url, 'image/gif', gif_bytes
 			if 'RacingCar' in url:
@@ -397,6 +412,21 @@ class ParserTests(unittest.TestCase):
 			self.assertEqual(set(sp.keys()), {'DemoBox', 'Lurking'})
 			cli = json.loads((Path(tmp) / 'clawd' / 'official' / 'cli.json').read_text(encoding='utf-8'))
 			self.assertEqual(cli['eyes']['open'], r0[2:8])
+
+			# A GIF that fails on a later run keeps its earlier copy
+			with (
+				mock.patch.dict(os.environ, {'XDG_DATA_HOME': tmp}),
+				mock.patch.object(
+					self.m,
+					'art_get',
+					side_effect=lambda u: (503, u, 'text/plain', b'') if 'Lurking' in u else fake_get(u),
+				),
+				mock.patch.object(self.m, 'claude_files', return_value=[]),
+				contextlib.redirect_stdout(io.StringIO()),
+			):
+				self.assertEqual(self.m.fetch_art(yes=True), 0)
+			again = json.loads((Path(tmp) / 'clawd' / 'official' / 'sprites.json').read_text(encoding='utf-8'))
+			self.assertEqual(again['Lurking'], sp['Lurking'])
 
 			# Missing quest page fails clearly without crashing
 			err = io.StringIO()

@@ -2,8 +2,25 @@
 
 ## [Unreleased]
 
+Run `clawd fetch-art` once after this update to get the new official frames.
+
+### Added
+
+- Scenes for Anthropic's new official frames: hot cocoa, sunglasses, heat, shivering, freezing solid, ice skating, a long stretch and a flip.
+- Two holiday scenes from 21 December to 2 January: a dance in a Santa hat and a ride in a reindeer sleigh.
+- Two more celebrations for a finished agent: a flip, and a star held up high.
+- A cooking scene after the one in Claude Code. It needs no official frames.
+- Uploads and downloads through connectors now show Clawd carrying the file, as Claude Code does.
+
+### Changed
+
+- `clawd fetch-art` keeps the earlier copy of a GIF that fails to download.
+
 ### Fixed
 
+- `clawd fetch-art` works with the current game page, which loads a second script.
+- `clawd fetch-art` reads every angle of the start-up mascot from current Claude Code versions.
+- Clawd no longer flashes in the middle of the pane while it is out for a run.
 - A quick second press of Super+B no longer opens a second window.
 - A shared-compute call that takes too long is ended with its child processes. On Android they stayed behind, stopped, until the phone restarted.
 
