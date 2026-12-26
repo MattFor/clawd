@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A climbing scene: Clawd climbs a brick wall with coloured holds and cheers at the top. It needs no official frames, and uses them when they are there.
+
+### Fixed
+
+- The shaft of the hammer now meets the middle of its head in every pose.
+
 ## [1.1.0] - 18:43 CET 26-12-2026
 
 Run `clawd fetch-art` once after this update to get the new official frames.
