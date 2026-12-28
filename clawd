@@ -83,6 +83,8 @@ def _extra_dirs(agent, sub=''):
 		if os.path.isdir(d):
 			out.append(d)
 	return out
+
+
 TICK = 1 / 15  # choreography tick, the GIF's rate
 WALK_FPS, WALK_SPEED = 19 * 0.68, 58 / 6  # the game's title walk: frame rate, sprite px per second
 
@@ -1097,7 +1099,9 @@ def transcript_path(node):
 		return None
 	if letter == 'X':
 		for xdir in [CODEX_DIR, *_extra_dirs('codex')]:
-			if hit := next(iter(glob.glob(os.path.join(xdir, 'sessions', '*', '*', '*', f'rollout-*{sid}.jsonl'))), None):
+			if hit := next(
+				iter(glob.glob(os.path.join(xdir, 'sessions', '*', '*', '*', f'rollout-*{sid}.jsonl'))), None
+			):
 				return hit
 		return None
 	return None
