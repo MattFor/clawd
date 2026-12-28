@@ -61,6 +61,28 @@ COPILOT_DIR = os.environ.get('COPILOT_HOME') or os.path.join(HOME, '.copilot')
 AGY_DIR = os.path.join(HOME, '.gemini', 'antigravity-cli', 'brain')
 VIBE_DIR = os.path.join(os.environ.get('VIBE_HOME') or os.path.join(HOME, '.vibe'), 'logs', 'session')
 CURSOR_DIRS = (os.path.join(HOME, '.cursor', 'projects'), os.path.join(HOME, '.grok', 'agent-host', 'projects'))
+
+
+def _accounts_root():
+	raw = os.environ.get('AGENT_ACCOUNTS_DIR')
+	if raw:
+		return os.path.abspath(os.path.expanduser(raw))
+	xdg = os.environ.get('XDG_CONFIG_HOME') or os.path.join(HOME, '.config')
+	return os.path.abspath(os.path.join(xdg, 'agent-accounts'))
+
+
+def _extra_dirs(agent, sub=''):
+	base = os.path.join(_accounts_root(), agent)
+	if not os.path.isdir(base):
+		return []
+	out = []
+	for entry in sorted(os.listdir(base)):
+		if entry.startswith('.') or entry == 'default':
+			continue
+		d = os.path.join(base, entry, sub) if sub else os.path.join(base, entry)
+		if os.path.isdir(d):
+			out.append(d)
+	return out
 TICK = 1 / 15  # choreography tick, the GIF's rate
 WALK_FPS, WALK_SPEED = 19 * 0.68, 58 / 6  # the game's title walk: frame rate, sprite px per second
 
@@ -1041,30 +1063,43 @@ def transcript_path(node):
 	if not sid:
 		return None
 	if letter == 'C':
-		p = transcript(cwd, sid)
-		return (
-			p
-			if os.path.exists(p)
-			else next(iter(glob.glob(os.path.join(CLAUDE_DIR, 'projects', '*', sid + '.jsonl'))), None)
-		)
+		for cdir in [CLAUDE_DIR, *_extra_dirs('claude')]:
+			p = os.path.join(cdir, 'projects', re.sub(r'[^A-Za-z0-9]', '-', cwd or ''), sid + '.jsonl')
+			if os.path.exists(p):
+				return p
+			if hit := next(iter(glob.glob(os.path.join(cdir, 'projects', '*', sid + '.jsonl'))), None):
+				return hit
+		return None
 	if letter == 'G':
-		p = os.path.join(AGY_DIR, sid, '.system_generated', 'logs', 'transcript.jsonl')
-		return p if os.path.exists(p) else None
+		for adir in [AGY_DIR, *_extra_dirs('agy', 'antigravity-cli/brain')]:
+			p = os.path.join(adir, sid, '.system_generated', 'logs', 'transcript.jsonl')
+			if os.path.exists(p):
+				return p
+		return None
 	if letter == 'P':
-		p = os.path.join(COPILOT_DIR, 'session-state', sid, 'events.jsonl')
-		return p if os.path.exists(p) else None
+		for pdir in [COPILOT_DIR, *_extra_dirs('copilot')]:
+			p = os.path.join(pdir, 'session-state', sid, 'events.jsonl')
+			if os.path.exists(p):
+				return p
+		return None
 	if letter == 'V':
-		p = os.path.join(VIBE_DIR, 'unified', sid, 'journal')
-		return p if os.path.isdir(p) else None
+		for vdir in [VIBE_DIR, *_extra_dirs('vibe', 'logs/session')]:
+			p = os.path.join(vdir, 'unified', sid, 'journal')
+			if os.path.isdir(p):
+				return p
+		return None
 	if letter == 'U':
 		slug_u = re.sub(r'[^A-Za-z0-9]+', '-', cwd).lstrip('-')
-		for root in CURSOR_DIRS:
+		for root in [*CURSOR_DIRS, *_extra_dirs('cursor', 'agent-host/projects')]:
 			p = os.path.join(root, slug_u, 'agent-transcripts', sid, sid + '.jsonl')
 			if os.path.exists(p):
 				return p
 		return None
 	if letter == 'X':
-		return next(iter(glob.glob(os.path.join(CODEX_DIR, 'sessions', '*', '*', '*', f'rollout-*{sid}.jsonl'))), None)
+		for xdir in [CODEX_DIR, *_extra_dirs('codex')]:
+			if hit := next(iter(glob.glob(os.path.join(xdir, 'sessions', '*', '*', '*', f'rollout-*{sid}.jsonl'))), None):
+				return hit
+		return None
 	return None
 
 
@@ -1600,31 +1635,32 @@ def react(prev, nodes):
 def claude_sessions():
 	"""{'p:PID': (state, status, changed)} from Claude Code's session files, cheap enough to read every second."""
 	out = {}
-	for path in glob.glob(os.path.join(CLAUDE_DIR, 'sessions', '*.json')):
-		try:
-			with open(path) as f:
-				d = json.load(f)
-			st = d.get('status')
-			# agent-top's state_for_claude, less its transcript-age rule: busy wins over waitingFor, unknown waits
-			state = (
-				'work'
-				if st in ('busy', 'shell', 'working', 'running')
-				else 'idle'
-				if st == 'idle'
-				else 'wait'
-				if st or d.get('waitingFor')
-				else 'idle'
-			)
-			out[f'p:{int(d["pid"])}'] = (
-				state,
-				st,
-				(d.get('statusUpdatedAt') or 0) / 1000,
-				d.get('sessionId'),
-				d.get('cwd'),
-				d.get('waitingFor'),
-			)
-		except (OSError, ValueError, KeyError, TypeError, AttributeError):
-			continue
+	for cdir in [CLAUDE_DIR, *_extra_dirs('claude')]:
+		for path in glob.glob(os.path.join(cdir, 'sessions', '*.json')):
+			try:
+				with open(path) as f:
+					d = json.load(f)
+				st = d.get('status')
+				# agent-top's state_for_claude, less its transcript-age rule: busy wins over waitingFor, unknown waits
+				state = (
+					'work'
+					if st in ('busy', 'shell', 'working', 'running')
+					else 'idle'
+					if st == 'idle'
+					else 'wait'
+					if st or d.get('waitingFor')
+					else 'idle'
+				)
+				out[f'p:{int(d["pid"])}'] = (
+					state,
+					st,
+					(d.get('statusUpdatedAt') or 0) / 1000,
+					d.get('sessionId'),
+					d.get('cwd'),
+					d.get('waitingFor'),
+				)
+			except (OSError, ValueError, KeyError, TypeError, AttributeError):
+				continue
 	return out
 
 
@@ -1754,9 +1790,15 @@ class Feed:
 	def path(self, sid, cwd):
 		"""A Claude session's transcript; agent-top's fallback when the cwd moved. Found paths are kept."""
 		if sid not in self.paths:
-			p = transcript(cwd, sid)
-			if not os.path.exists(p):
-				p = next(iter(glob.glob(os.path.join(CLAUDE_DIR, 'projects', '*', sid + '.jsonl'))), None)
+			p = None
+			for cdir in [CLAUDE_DIR, *_extra_dirs('claude')]:
+				cand = os.path.join(cdir, 'projects', re.sub(r'[^A-Za-z0-9]', '-', cwd or ''), sid + '.jsonl')
+				if os.path.exists(cand):
+					p = cand
+					break
+				if hit := next(iter(glob.glob(os.path.join(cdir, 'projects', '*', sid + '.jsonl'))), None):
+					p = hit
+					break
 			if not p:
 				return None
 			self.paths[sid] = p
