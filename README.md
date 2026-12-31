@@ -9,7 +9,7 @@
 
 Terminal pet of Claude Code's mascot that acts out local coding agents and shared-compute mesh activity.
 
-Unofficial fan project. Not affiliated with or endorsed by Anthropic. Claude and Clawd are Anthropic's trademarks; this repository contains none of Anthropic's art.
+Unofficial fan project. Not affiliated with or endorsed by [Anthropic](https://www.anthropic.com). Claude and Clawd are Anthropic's trademarks; this repository contains none of Anthropic's art.
 
 <table>
 <tr>
@@ -62,4 +62,4 @@ Keys: `q` quits, `d` toggles the desk ledge, `t` toggles accessories, and any ot
 
 MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor).
 
-Clawd is Anthropic's mascot. This repository contains none of Anthropic's art; see [NOTICE](NOTICE).
+Clawd is [Anthropic](https://www.anthropic.com)'s mascot. This repository contains none of Anthropic's art; see [NOTICE](NOTICE).
